@@ -167,14 +167,22 @@ function show(list, id, label){
   $(id).append(card);
  });
 }
-NEWS.forEach(n => {
+function news(list){ $('newsList').innerHTML=''; list.forEach(n => {
  const b = make('div','box');
  b.append(make('small','','RS ROBIUL • LATEST NEWS'), make('h3','',n.title), make('p','',n.text));
  $('newsList').append(b);
-});
-show(APPS, 'appList', 'APK Download');
-show(MOVIES, 'movieList', 'ভিডিও দেখুন');
-show(VIDEOS, 'videoList', 'ভিডিও দেখুন');
+}); }
+function render(rows){
+ const get = (t, d) => { const r = rows.filter(x => x.type === t).map(x => ({...x, title:x.name, icon:x.icon || '⭐'})); return r.length ? r : d; };
+ news(get('news', NEWS));
+ ['appList','movieList','videoList'].forEach(i => $(i).innerHTML = '');
+ show(get('app', APPS), 'appList', 'APK Download');
+ show(get('movie', MOVIES), 'movieList', 'ভিডিও দেখুন');
+ show(get('video', VIDEOS), 'videoList', 'ভিডিও দেখুন');
+}
+const KEY = 'sb_publishable_kRsoIG8AM8dBbnAFM9f3wg_6U28DyUB';
+fetch('https://hrejjfmwdclifgaxublm.supabase.co/rest/v1/content?select=*&order=id', {headers:{apikey:KEY}})
+ .then(r => r.ok ? r.json() : Promise.reject()).then(render).catch(() => render([]));
 
 document.addEventListener('click', e => {
  if(e.target.closest('#menu')) $('nav').classList.toggle('show');

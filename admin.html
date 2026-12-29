@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>RS ROBIUL Admin</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:520px;padding:16px;background:#090d14;color:#fff;font-family:Arial,sans-serif}
+h1{color:#65e6c0;font-size:22px}
+input,select,textarea,button{width:100%;padding:12px;margin:6px 0;border-radius:8px;border:1px solid #35445a;background:#151d29;color:#fff;font-size:16px}
+button{background:#65e6c0;color:#07120f;font-weight:bold;border:0}
+.item{border:1px solid #273648;border-radius:10px;padding:12px;margin-top:10px}
+.item button{width:48%;margin-right:2%}
+.del{background:#ff8080}
+label{font-size:13px;color:#aab8c9}
+#msg{color:#ffd479;min-height:20px}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<h1>RS ROBIUL Admin</h1>
+<p id="msg"></p>
+<form id="login">
+ <input id="email" type="email" placeholder="ইমেইল" required>
+ <input id="pass" type="password" placeholder="Password" required>
+ <button>Login</button>
+</form>
+<div id="panel" hidden>
+ <form id="form">
+  <select id="type"><option value="app">অ্যাপ</option><option value="movie">সিনেমা</option><option value="video">ভিডিও</option><option value="news">নতুন আপডেট</option></select>
+  <input id="name" placeholder="নাম / শিরোনাম" required>
+  <textarea id="text" rows="3" placeholder="বিবরণ"></textarea>
+  <input id="icon" placeholder="Emoji (ঐচ্ছিক)">
+  <label>ছবি / পোস্টার<input id="image" type="file" accept="image/*"></label>
+  <label>APK বা ভিডিও ফাইল (সর্বোচ্চ ৫০ MB)<input id="file" type="file"></label>
+  <input id="link" type="url" placeholder="অথবা লিংক (https://...)">
+  <button id="save">প্রকাশ করুন</button>
+  <button type="button" id="cancel">ফর্ম খালি করুন</button>
+ </form>
+ <div id="list"></div>
+ <button id="out">Logout</button>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const db = supabase.createClient('https://hrejjfmwdclifgaxublm.supabase.co', 'sb_publishable_kRsoIG8AM8dBbnAFM9f3wg_6U28DyUB');
+const $ = id => document.getElementById(id);
+const say = t => { $('msg').textContent = t; window.scrollTo(0,0); };
+let editing = null;
+
+async function start(){
+ const {data:{session}} = await db.auth.getSession();
+ let ok = false;
+ if(session){
+  const {data} = await db.from('admins').select('user_id');
+  ok = !!(data && data.length);
+  if(!ok) say('এই account-এর Admin অনুমতি নেই।');
+ }
+ $('login').hidden = ok;
+ $('panel').hidden = !ok;
+ if(ok) list();
+}
+$('login').onsubmit = async e => {
+ e.preventDefault();
+ const {error} = await db.auth.signInWithPassword({email:$('email').value, password:$('pass').value});
+ say(error ? 'Login হয়নি: ' + error.message : '');
+ if(!error) start();
+};
+$('out').onclick = async () => { await db.auth.signOut(); start(); };
+
+async function upload(input){
+ const f = input.files[0];
+ if(!f) return null;
+ if(f.size > 52428800) throw new Error('ফাইলটি ৫০ MB-এর বড়।');
+ const path = Date.now() + '-' + f.name.replace(/[^a-zA-Z0-9.]+/g,'-');
+ const {error} = await db.storage.from('media').upload(path, f);
+ if(error) throw error;
+ return db.storage.from('media').getPublicUrl(path).data.publicUrl;
+}
+function reset(){ editing = null; $('form').reset(); $('save').textContent = 'প্রকাশ করুন'; }
+$('cancel').onclick = reset;
+
+$('form').onsubmit = async e => {
+ e.preventDefault();
+ $('save').disabled = true;
+ say('সেভ হচ্ছে... অপেক্ষা করুন।');
+ try{
+  const row = {type:$('type').value, name:$('name').value, text:$('text').value, icon:$('icon').value, link:$('link').value};
+  const image = await upload($('image'));
+  const file = await upload($('file'));
+  if(image) row.image = image;
+  if(file) row.link = file;
+  const {error} = editing
+   ? await db.from('content').update(row).eq('id', editing).select().single()
+   : await db.from('content').insert(row);
+  if(error) throw error;
+  reset(); say('সফলভাবে সেভ হয়েছে ✅'); list();
+ }catch(err){ say('সেভ হয়নি: ' + err.message); }
+ $('save').disabled = false;
+};
+
+async function list(){
+ const {data, error} = await db.from('content').select('*').order('id', {ascending:false});
+ if(error) return say(error.message);
+ $('list').textContent = '';
+ data.forEach(x => {
+  const d = document.createElement('div'); d.className = 'item';
+  const t = document.createElement('div'); t.textContent = x.type + ' • ' + x.name;
+  const edit = document.createElement('button'); edit.textContent = 'পরিবর্তন';
+  edit.onclick = () => {
+   reset(); editing = x.id;
+   ['type','name','text','icon','link'].forEach(k => $(k).value = x[k]);
+   $('save').textContent = 'আপডেট করুন';
+   window.scrollTo(0,0);
+  };
+  const del = document.createElement('button'); del.textContent = 'মুছুন'; del.className = 'del';
+  del.onclick = async () => {
+   if(del.textContent === 'মুছুন'){ del.textContent = 'নিশ্চিত?'; return; }
+   const {error} = await db.from('content').delete().eq('id', x.id);
+   if(error) return say(error.message);
+   const files = [x.image, x.link].filter(u => u.includes('/public/media/')).map(u => u.split('/public/media/')[1]);
+   if(files.length) await db.storage.from('media').remove(files);
+   if(editing === x.id) reset();
+   say('মুছে ফেলা হয়েছে।'); list();
+  };
+  d.append(t, edit, del);
+  $('list').append(d);
+ });
+}
+start();
+</script>
+</body>
+</html>
